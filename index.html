@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Gift Sniper</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      background: #070b14;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      padding: 18px 14px 30px;
+      overflow-x: hidden;
+    }
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(75px);
+      opacity: 0.45;
+      z-index: 0;
+      animation: float 9s ease-in-out infinite alternate;
+    }
+    .orb1 { width: 240px; height: 240px; background: #22d3ee; top: -60px; left: -60px; }
+    .orb2 { width: 260px; height: 260px; background: #8b5cf6; bottom: -70px; right: -70px; animation-delay: 2s; }
+    @keyframes float {
+      from { transform: translate(0, 0) scale(1); }
+      to { transform: translate(22px, 18px) scale(1.1); }
+    }
+    .app {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+    .sub { font-size: 13px; color: rgba(255, 255, 255, 0.65); margin-top: 4px; }
+    .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: rgba(255,255,255,0.6); margin-bottom: 10px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 9px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 13px;
+      font-weight: 500;
+      color: #fff;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .chip.active {
+      background: linear-gradient(135deg, rgba(34,211,238,0.35), rgba(139,92,246,0.45));
+      border-color: rgba(255, 255, 255, 0.45);
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.35);
+      transform: translateY(-1px);
+    }
+    .price-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .price-val { font-size: 16px; font-weight: 700; color: #67e8f9; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #22d3ee;
+      height: 6px;
+      cursor: pointer;
+    }
+    .btn {
+      width: 100%;
+      padding: 15px;
+      border: none;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #06b6d4, #7c3aed);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(124, 58, 237, 0.4);
+      transition: transform 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+
+  <div class="app">
+    <div class="glass">
+      <h1>Gift Sniper</h1>
+      <div class="sub">Выбери коллекцию, модель и таймер — бот сам найдёт дешёвые лоты</div>
+    </div>
+
+    <div class="glass">
+      <div class="label">Коллекция</div>
+      <div class="chips" id="colChips"></div>
+    </div>
+
+    <div class="glass">
+      <div class="label">Модель</div>
+      <div class="chips" id="modelChips"></div>
+    </div>
+
+    <div class="glass">
+      <div class="label">Таймер мониторинга</div>
+      <div class="chips" id="hourChips"></div>
+    </div>
+
+    <div class="glass">
+      <div class="price-row">
+        <span class="label" style="margin:0;">Макс. цена покупки</span>
+        <span class="price-val"><span id="priceText">15</span> TON</span>
+      </div>
+      <input type="range" id="priceRange" min="1" max="50" step="0.5" value="15" />
+    </div>
+
+    <button class="btn" id="startBtn">Запустить мониторинг</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) tg.expand();
+
+    const DATA = {
+      lol_pops: { name: "Lol Pops", models: ["Любая модель", "Glowstick", "Rainbow", "Neon", "Dark"] },
+      candy_cane: { name: "Candy Cane", models: ["Любая модель", "Peppermint", "Mint", "Gold"] },
+      bday_candle: { name: "B-Day Candle", models: ["Любая модель", "Magic", "Ice", "Party"] }
+    };
+    const HOURS = [1, 4, 12, 24];
+
+    let state = { collection: "lol_pops", model: "Любая модель", hours: 4, max_price: 15 };
+
+    const colWrap = document.getElementById("colChips");
+    const modelWrap = document.getElementById("modelChips");
+    const hourWrap = document.getElementById("hourChips");
+    const priceRange = document.getElementById("priceRange");
+    const priceText = document.getElementById("priceText");
+
+    function renderCollections() {
+      colWrap.innerHTML = "";
+      Object.entries(DATA).forEach(([key, info]) => {
+        const el = document.createElement("div");
+        el.className = "chip" + (state.collection === key ? " active" : "");
+        el.textContent = info.name;
+        el.onclick = () => {
+          state.collection = key;
+          state.model = info.models[0];
+          renderCollections();
+          renderModels();
+        };
+        colWrap.appendChild(el);
+      });
+    }
+
+    function renderModels() {
+      modelWrap.innerHTML = "";
+      DATA[state.collection].models.forEach((m) => {
+        const el = document.createElement("div");
+        el.className = "chip" + (state.model === m ? " active" : "");
+        el.textContent = m;
+        el.onclick = () => {
+          state.model = m;
+          renderModels();
+        };
+        modelWrap.appendChild(el);
+      });
+    }
+
+    function renderHours() {
+      hourWrap.innerHTML = "";
+      HOURS.forEach((h) => {
+        const el = document.createElement("div");
+        el.className = "chip" + (state.hours === h ? " active" : "");
+        el.textContent = h + " ч.";
+        el.onclick = () => {
+          state.hours = h;
+          renderHours();
+        };
+        hourWrap.appendChild(el);
+      });
+    }
+
+    priceRange.oninput = () => {
+      state.max_price = parseFloat(priceRange.value);
+      priceText.textContent = state.max_price;
+    };
+
+    document.getElementById("startBtn").onclick = () => {
+      const payload = JSON.stringify(state);
+      if (tg && tg.sendData) {
+        tg.sendData(payload);
+      } else {
+        alert("Отправлено (тест вне Telegram):\n" + payload);
+      }
+    };
+
+    renderCollections();
+    renderModels();
+    renderHours();
+  </script>
+</body>
+</html>
